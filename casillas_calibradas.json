@@ -1,0 +1,152 @@
+{
+    "profile_name": "Mi Robot Gato MK2",
+    "date": "2026-11-27 20:51:50",
+    "link_lengths": {
+        "d1": 18.0,
+        "a1": 11.0,
+        "a2": 32.922,
+        "a3": 32.934
+    },
+    "gripper": {
+        "open_deg": 90.0,
+        "close_deg": 0.0
+    },
+    "cells": {
+        "1": {
+            "angles": [
+                -40.01,
+                -70.0,
+                -70.0
+            ],
+            "cartesian": [
+                25.68,
+                -21.55,
+                18.01
+            ],
+            "gripper_deg": 10.0,
+            "gripper_open": true,
+            "recorded_at": "19:32:41"
+        },
+        "2": {
+            "angles": [
+                10.0,
+                -70.0,
+                -70.0
+            ],
+            "cartesian": [
+                33.01,
+                5.82,
+                18.01
+            ],
+            "gripper_deg": 10.0,
+            "gripper_open": false,
+            "recorded_at": "19:34:20"
+        },
+        "3": {
+            "angles": [
+                40.01,
+                -70.0,
+                -70.0
+            ],
+            "cartesian": [
+                25.68,
+                21.55,
+                18.01
+            ],
+            "gripper_deg": 10.0,
+            "gripper_open": false,
+            "recorded_at": "19:34:42"
+        },
+        "4": {
+            "angles": [
+                1.87,
+                -52.75,
+                23.05
+            ],
+            "cartesian": [
+                61.2,
+                2.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        },
+        "5": {
+            "angles": [
+                0.0,
+                -52.85,
+                22.98
+            ],
+            "cartesian": [
+                61.2,
+                0.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        },
+        "6": {
+            "angles": [
+                -1.87,
+                -52.75,
+                23.05
+            ],
+            "cartesian": [
+                61.2,
+                -2.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        },
+        "7": {
+            "angles": [
+                1.93,
+                -58.5,
+                19.57
+            ],
+            "cartesian": [
+                59.2,
+                2.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        },
+        "8": {
+            "angles": [
+                0.0,
+                -58.59,
+                19.52
+            ],
+            "cartesian": [
+                59.2,
+                0.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        },
+        "9": {
+            "angles": [
+                -1.93,
+                -58.5,
+                19.57
+            ],
+            "cartesian": [
+                59.2,
+                -2.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        },
+        "pick": {
+            "angles": [
+                -9.28,
+                -50.06,
+                24.88
+            ],
+            "cartesian": [
+                61.2,
+                -10.0,
+                -29.1
+            ],
+            "recorded_at": "Calibrado Paralelogramo MK2"
+        }
+    }
+}
