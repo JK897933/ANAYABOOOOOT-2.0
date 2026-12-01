@@ -152,10 +152,10 @@
             },
             "backlash_enabled": true,
             "board": {
-                "center_x": 61.2,
-                "center_y": 0.0,
-                "table_z": -21.1,
-                "spacing": 2.0,
+                "center_x": 1.68,
+                "center_y": -0.09,
+                "table_z": 13.43,
+                "spacing": 10.37,
                 "calibrated_taught": true
             }
         },

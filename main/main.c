@@ -113,7 +113,7 @@ static void serial_printf(const char *fmt, ...) {
 #define SERVO_LEDC_CHANNEL LEDC_CHANNEL_0
 #define SERVO_LEDC_RES LEDC_TIMER_14_BIT
 #define SERVO_FREQ_HZ 50
-#define SERVO_ANGLE_OPEN_DEG 90.0f
+#define SERVO_ANGLE_OPEN_DEG 30.0f
 #define SERVO_ANGLE_CLOSE_DEG 0.0f
 
 // Switches de Límite para Homing (Activos en BAJO con Pull-Up interno a GND)
@@ -1255,7 +1255,6 @@ static void homing_sequence_task(void *pvParameters) {
   }
   g_homing_active = true;
   g_homing_abort = false;
-  gripper_set_state(false); // Abrir la pinza automáticamente al iniciar Home con Switches
   ESP_LOGI(TAG, "Iniciando Homing automático con switches (M3 -> M2 -> M1)...");
 
   for (int m = 0; m < NUM_MOTORS; m++) {
@@ -1707,8 +1706,8 @@ void app_main(void) {
 
   // 6. Auto-Homing al conectar/energizar la ESP32-S3 (M3/M2 hacia atrás + M1 barrido ±10°..±180°)
   vTaskDelay(pdMS_TO_TICKS(300));
-  xTaskCreatePinnedToCore(homing_sequence_task, "homing_sw", 4096, NULL, 6,
-                          NULL, 1);
+  // Auto-Homing al arrancar deshabilitado para evitar conflictos al conectar o liberar torque
+  // xTaskCreatePinnedToCore(homing_sequence_task, "homing_sw", 4096, NULL, 6, NULL, 1);
 
   char rx_buf[128];
   int rx_idx = 0;
@@ -2344,6 +2343,7 @@ void app_main(void) {
               printf("ACK:LOAD_GAME_ALL\n");
             } else if (strcmp(rx_buf, "FREE") == 0 ||
                        strcmp(rx_buf, "MOTORS_FREE") == 0) {
+              g_homing_abort = true;
               if (xSemaphoreTake(g_data_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
                 for (int m = 0; m < NUM_MOTORS; m++) {
                   g_motor_enabled[m] = false;

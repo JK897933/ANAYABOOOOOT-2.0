@@ -638,6 +638,36 @@ class Robot3GDLGatoVisionController(tk.Tk):
         self.send_serial_raw(f"${payload}*{cs:02X}\r\n")
         self.update_gripper_button()
 
+    def send_gripper_manual(self):
+        """Envía al efector el ángulo introducido manualmente por el usuario."""
+        try:
+            ang = float(self.ent_grp_angle.get())
+        except Exception:
+            messagebox.showwarning("Valor inválido", "Ingresa un ángulo numérico entre 0 y 180.")
+            return
+        self.send_gripper_angle(ang)
+
+    def send_gripper_angle(self, angle_deg):
+        """Envía un ángulo exacto (0° a 180°) al servo SG90 del efector final."""
+        if not (0.0 <= angle_deg <= 180.0):
+            messagebox.showwarning("Fuera de rango", "El ángulo del efector debe estar entre 0° y 180°.")
+            return
+        self.pkt_seq = (self.pkt_seq + 1) % 10000
+        payload = f"PKT,{self.pkt_seq},0,GRIPPER_ANG,{angle_deg:.2f},0.0,0.0"
+        cs = self.calculate_checksum(payload)
+        self.send_serial_raw(f"${payload}*{cs:02X}\r\n")
+        self.gripper_state = (angle_deg < 15.0)
+        self.update_gripper_button()
+        if hasattr(self, 'ent_grp_angle'):
+            self.ent_grp_angle.delete(0, tk.END)
+            self.ent_grp_angle.insert(0, f"{angle_deg:.1f}")
+        if hasattr(self, 'lbl_grp_pos'):
+            estado = "Cerrado" if self.gripper_state else "Abierto"
+            self.lbl_grp_pos.config(
+                text=f"{angle_deg:.1f}° ({estado})",
+                fg="#b91c1c" if self.gripper_state else "#15803d"
+            )
+
     def send_serial_raw(self, text):
         """Encola una cadena de texto para envío serial asíncrono sin bloquear el hilo UI."""
         if not (self.running and self.serial_port and self.serial_port.is_open):
@@ -738,9 +768,8 @@ class Robot3GDLGatoVisionController(tk.Tk):
                 self.writer_thread = threading.Thread(target=self.serial_write_loop, daemon=True)
                 self.writer_thread.start()
                 self.after(350, self.query_esp32_limits)
-                # Al conectar la GUI a la ESP32-S3, ejecutar automáticamente el Homing con Switches
-                # (si la ESP32 ya está haciendo homing al arrancar, el firmware ignora duplicados).
-                self.after(600, self.cmd_homing_switches)
+                # Auto-homing al conectar deshabilitado para no interferir con calibración o motores libres
+                # self.after(600, self.cmd_homing_switches)
             except Exception as e:
                 messagebox.showerror("Error de Conexión", f"No se pudo conectar al puerto {p}:\n{e}")
         else:
@@ -1138,6 +1167,15 @@ class Robot3GDLGatoVisionController(tk.Tk):
                 if cw > 50 and ch > 50:
                     img = Image.fromarray(self.current_frame)
                     img = img.resize((cw, ch), Image.Resampling.BILINEAR)
+                                    # Load realistic console image if available, otherwise show live camera frame
+                console_path = os.path.join(os.path.dirname(__file__), "assets", "robot_console.png")
+                if os.path.isfile(console_path):
+                    # Use the static realistic image
+                    console_img = Image.open(console_path).convert("RGBA")
+                    console_img = console_img.resize((cw, ch), Image.Resampling.LANCZOS)
+                    self.photo_img = ImageTk.PhotoImage(image=console_img)
+                else:
+                    # Fallback to live frame as before
                     self.photo_img = ImageTk.PhotoImage(image=img)
                     self.canvas_cam.create_image(0, 0, image=self.photo_img, anchor=tk.NW)
             except Exception:
@@ -1460,6 +1498,8 @@ class Robot3GDLGatoVisionController(tk.Tk):
         if cell_idx < 0 or cell_idx >= 9:
             return
 
+        # Recargar siempre casillas_calibradas.json para respetar los últimos ángulos guardados
+        self.recalculate_board_cells()
         cx, cy, cz = self.cell_coords[cell_idx]
         mode = self.cell_action_mode.get() if hasattr(self, 'cell_action_mode') else "place"
 
@@ -1485,21 +1525,29 @@ class Robot3GDLGatoVisionController(tk.Tk):
                 cs = self.calculate_checksum(payload)
                 self.send_serial_raw(f"${payload}*{cs:02X}\r\n")
         else: # "place"
-            # Transforma las coordenadas cartesianas (cx, cy, cz) de la casilla (guardadas
-            # por calibrador_casillas.py o por el tablero por defecto) usando Cinemática Inversa.
-            angles, reachable, msg = self.kin.inverse_kinematics(cx, cy, cz, elbow_up=True)
+            # Si existen ángulos calibrados en grados en casillas_calibradas.json, usarlos directamente (sin cm ni IK)
+            if hasattr(self, 'cell_angles') and cell_idx < len(self.cell_angles):
+                q1, q2, q3 = self.cell_angles[cell_idx]
+                if hasattr(self, 'lbl_cell_angles_info'):
+                    self.lbl_cell_angles_info.config(
+                        text=f"Casilla {cell_idx+1} [Calibrada]: J1={q1:.2f}°, J2={q2:.2f}°, J3={q3:.2f}°",
+                        fg=COLOR_GREEN_SUCCESS
+                    )
+                self.cmd_goto_angles(q1, q2, q3)
+            else:
+                angles, reachable, msg = self.kin.inverse_kinematics(cx, cy, cz, elbow_up=True)
 
-            if not reachable:
-                self.lbl_ik_status.config(text=f"Casilla {cell_idx+1} [Tablero]: {msg}", fg=COLOR_RED_DANGER)
-                return
-            if hasattr(self, 'lbl_cell_angles_info'):
-                info_txt = f"Casilla {cell_idx+1} [IK X={cx:.1f}, Y={cy:.1f}, Z={cz:.1f}]: J1={angles[0]:.2f}°, J2={angles[1]:.2f}°, J3={angles[2]:.2f}°"
-                self.lbl_cell_angles_info.config(
-                    text=info_txt,
-                    fg=COLOR_GREEN_SUCCESS
-                )
+                if not reachable:
+                    self.lbl_ik_status.config(text=f"Casilla {cell_idx+1} [Tablero]: {msg}", fg=COLOR_RED_DANGER)
+                    return
+                if hasattr(self, 'lbl_cell_angles_info'):
+                    info_txt = f"Casilla {cell_idx+1} [IK]: J1={angles[0]:.2f}°, J2={angles[1]:.2f}°, J3={angles[2]:.2f}°"
+                    self.lbl_cell_angles_info.config(
+                        text=info_txt,
+                        fg=COLOR_GREEN_SUCCESS
+                    )
 
-            self.cmd_goto_xyz(cx, cy, cz)
+                self.cmd_goto_angles(angles[0], angles[1], angles[2])
 
             if self.running and self.serial_port and self.serial_port.is_open:
                 self.pkt_seq = (self.pkt_seq + 1) % 10000
@@ -1526,16 +1574,28 @@ class Robot3GDLGatoVisionController(tk.Tk):
                 with open(calib_file, "r", encoding="utf-8") as f:
                     cdata = json.load(f).get("cells", {})
                 new_coords = []
+                new_angles = []
                 for i in range(1, 10):
                     item = cdata.get(str(i))
-                    if item and "cartesian" in item:
-                        new_coords.append(tuple(item["cartesian"]))
+                    if item:
+                        if "angles" in item:
+                            new_angles.append(tuple(float(v) for v in item["angles"]))
+                        if "cartesian" in item:
+                            new_coords.append(tuple(item["cartesian"]))
+                        elif "angles" in item:
+                            q1, q2, q3 = item["angles"]
+                            new_coords.append(self.kin.forward_kinematics(q1, q2, q3))
+                if len(new_angles) == 9:
+                    self.cell_angles = new_angles
                 if len(new_coords) == 9:
                     self.cell_coords = new_coords
                     self.board_center_x = self.cell_coords[4][0]
                     p_item = cdata.get("pick")
-                    if p_item and "cartesian" in p_item:
-                        self.pick_coord = tuple(p_item["cartesian"])
+                    if p_item:
+                        if "angles" in p_item:
+                            self.pick_angles = tuple(float(v) for v in p_item["angles"])
+                        if "cartesian" in p_item:
+                            self.pick_coord = tuple(p_item["cartesian"])
                     return
             except Exception:
                 pass
@@ -1945,9 +2005,31 @@ class Robot3GDLGatoVisionController(tk.Tk):
                 )
 
     def cmd_home(self):
-        """Envía el robot a su posición HOME (55.0, 0.0, 10.0 cm | Relativo 0,0,0)."""
+        """Envía el robot a la posición inicial del programa (ángulos 0°, 0°, 0°)."""
         self.motors_free_state = False
-        self.cmd_goto_xyz(self.HOME_X, self.HOME_Y, self.HOME_Z)
+        # Regresar todas las articulaciones a 0° (posición de arranque del programa)
+        for i in range(3):
+            self.target_angles[i] = 0.0
+            self.current_angles[i] = 0.0
+            if hasattr(self, 'sliders_ax') and i < len(self.sliders_ax):
+                self._suppress_slider_tx = True
+                try:
+                    self.sliders_ax[i].set(0.0)
+                finally:
+                    self._suppress_slider_tx = False
+            if hasattr(self, 'entries_ax') and i < len(self.entries_ax):
+                self.entries_ax[i].delete(0, tk.END)
+                self.entries_ax[i].insert(0, "0.0")
+        # Recalcular la posición cartesiana correspondiente a (0°, 0°, 0°)
+        xfk, yfk, zfk = self.kin.forward_kinematics(0.0, 0.0, 0.0)
+        self.cart_x, self.cart_y, self.cart_z = xfk, yfk, zfk
+        self.HOME_X = 55.0
+        self.HOME_Y = 0.0
+        self.HOME_Z = 10.0
+        self.update_cartesian_entries(xfk, yfk, zfk)
+        self.update_zero_bar_ui()
+        # Enviar comando de ángulos (0°, 0°, 0°) al robot
+        self.send_angles_command(0.0, 0.0, 0.0)
 
     def cmd_homing_switches(self):
         """Inicia la secuencia de Homing físico usando los 3 switches de límite en el ESP32."""
@@ -3254,17 +3336,41 @@ class Robot3GDLGatoVisionController(tk.Tk):
                 ax_preset_btns.append(btn_p)
             self.preset_btn_list.append(ax_preset_btns)
 
-        # Gráfica en tiempo real de Encoders AS5600 (Solo monitoreo, sin PID)
-        enc_graph_box = tk.Frame(tab_ctrl, bg=COLOR_BG_CARD, padx=6, pady=5, highlightthickness=1, highlightbackground=COLOR_BORDER)
-        enc_graph_box.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        # Control del Efector Final (Gripper SG90 - GPIO 7) en lugar de Gráfica de Encoders
+        gripper_box = tk.Frame(tab_ctrl, bg=COLOR_BG_CARD, padx=6, pady=6, highlightthickness=1, highlightbackground=COLOR_BORDER)
+        gripper_box.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
 
-        r_eg_hdr = tk.Frame(enc_graph_box, bg=COLOR_BG_CARD)
-        r_eg_hdr.pack(fill=tk.X, pady=(0, 3))
-        tk.Label(r_eg_hdr, text="Gráfica Encoders AS5600 (Solo Lectura)", bg=COLOR_BG_CARD, fg="#0f172a", font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT)
-        tk.Label(r_eg_hdr, text="●M1  ●M2  ●M3", bg=COLOR_BG_CARD, fg="#475569", font=("Consolas", 7, "bold")).pack(side=tk.RIGHT)
+        r_grp_hdr = tk.Frame(gripper_box, bg=COLOR_BG_CARD)
+        r_grp_hdr.pack(fill=tk.X, pady=(0, 4))
+        tk.Label(r_grp_hdr, text="Control Efector Final (SG90)", bg=COLOR_BG_CARD, fg="#0f172a", font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT)
+        self.lbl_grp_pos = tk.Label(r_grp_hdr, text="30.0° (Abierto)", bg=COLOR_BG_CARD, fg="#15803d", font=("Consolas", 8, "bold"))
+        self.lbl_grp_pos.pack(side=tk.RIGHT)
 
-        self.canvas_enc_graph = tk.Canvas(enc_graph_box, bg="#ffffff", height=130, highlightthickness=1, highlightbackground=COLOR_BORDER)
-        self.canvas_enc_graph.pack(fill=tk.BOTH, expand=True)
+        r_grp_manual = tk.Frame(gripper_box, bg=COLOR_BG_CARD)
+        r_grp_manual.pack(fill=tk.X, pady=(2, 6))
+        tk.Label(r_grp_manual, text="Ángulo (°):", bg=COLOR_BG_CARD, fg="#475569", font=("Segoe UI", 8)).pack(side=tk.LEFT)
+        self.ent_grp_angle = tk.Entry(r_grp_manual, width=7, bg="#ffffff", fg="#0f172a", font=("Consolas", 9, "bold"), bd=1, relief=tk.SOLID)
+        self.ent_grp_angle.insert(0, "30.0")
+        self.ent_grp_angle.pack(side=tk.LEFT, padx=5)
+        self.ent_grp_angle.bind("<Return>", lambda e: self.send_gripper_manual())
+        tk.Button(
+            r_grp_manual, text="Enviar", bg="#0284c7", fg="#ffffff",
+            font=("Segoe UI", 8, "bold"), padx=10, pady=2, bd=0, relief=tk.FLAT, cursor="hand2",
+            command=self.send_gripper_manual
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        r_grp_presets = tk.Frame(gripper_box, bg=COLOR_BG_CARD)
+        r_grp_presets.pack(fill=tk.X, pady=(0, 2))
+        tk.Button(
+            r_grp_presets, text="Abrir (30°)", bg="#15803d", fg="#ffffff",
+            font=("Segoe UI", 8, "bold"), pady=4, bd=0, relief=tk.FLAT, cursor="hand2",
+            command=lambda: self.send_gripper_angle(30.0)
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
+        tk.Button(
+            r_grp_presets, text="Cerrar (0°)", bg="#b91c1c", fg="#ffffff",
+            font=("Segoe UI", 8, "bold"), pady=4, bd=0, relief=tk.FLAT, cursor="hand2",
+            command=lambda: self.send_gripper_angle(0.0)
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
 
         # --- PESTAÑA 2: LÍMITES, BACKLASH Y TORQUES ---
         lim_box = tk.Frame(tab_cfg, bg=COLOR_BG_CARD, padx=6, pady=5, highlightthickness=1, highlightbackground=COLOR_BORDER_FOCUS)

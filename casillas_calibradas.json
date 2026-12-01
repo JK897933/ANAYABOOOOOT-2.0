@@ -1,6 +1,6 @@
 {
     "profile_name": "Mi Robot Gato MK2",
-    "date": "2026-11-27 20:51:50",
+    "date": "2026-11-29 02:01:37",
     "link_lengths": {
         "d1": 18.0,
         "a1": 11.0,
@@ -14,139 +14,153 @@
     "cells": {
         "1": {
             "angles": [
-                -40.01,
-                -70.0,
-                -70.0
+                -30.0,
+                -110.0,
+                -60.0
             ],
             "cartesian": [
-                25.68,
-                -21.55,
-                18.01
+                14.04,
+                -8.1,
+                15.59
             ],
-            "gripper_deg": 10.0,
+            "gripper_deg": 90.0,
             "gripper_open": true,
-            "recorded_at": "19:32:41"
+            "recorded_at": "01:32:29"
         },
         "2": {
             "angles": [
-                10.0,
-                -70.0,
-                -70.0
+                0.0,
+                -110.0,
+                -60.0
             ],
             "cartesian": [
-                33.01,
-                5.82,
-                18.01
+                16.21,
+                0.0,
+                15.59
             ],
-            "gripper_deg": 10.0,
-            "gripper_open": false,
-            "recorded_at": "19:34:20"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "00:17:03"
         },
         "3": {
             "angles": [
-                40.01,
-                -70.0,
-                -70.0
+                30.0,
+                -110.0,
+                -60.0
             ],
             "cartesian": [
-                25.68,
-                21.55,
-                18.01
+                14.04,
+                8.1,
+                15.59
             ],
-            "gripper_deg": 10.0,
-            "gripper_open": false,
-            "recorded_at": "19:34:42"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "00:30:51"
         },
         "4": {
             "angles": [
-                1.87,
-                -52.75,
-                23.05
+                -30.0,
+                -100.0,
+                -90.0
             ],
             "cartesian": [
-                61.2,
-                2.0,
-                -29.1
+                4.58,
+                -2.64,
+                18.51
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "00:26:02"
         },
         "5": {
             "angles": [
                 0.0,
-                -52.85,
-                22.98
+                -100.0,
+                -90.0
             ],
             "cartesian": [
-                61.2,
+                5.28,
                 0.0,
-                -29.1
+                18.51
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "01:34:44"
         },
         "6": {
             "angles": [
-                -1.87,
-                -52.75,
-                23.05
+                30.0,
+                -100.0,
+                -90.0
             ],
             "cartesian": [
-                61.2,
-                -2.0,
-                -29.1
+                4.58,
+                2.64,
+                18.51
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "01:34:08"
         },
         "7": {
             "angles": [
-                1.93,
-                -58.5,
-                19.57
+                -30.0,
+                -90.0,
+                -139.99
             ],
             "cartesian": [
-                59.2,
-                2.0,
-                -29.1
+                -12.32,
+                7.11,
+                6.25
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "01:48:50"
         },
         "8": {
             "angles": [
                 0.0,
-                -58.59,
-                19.52
+                -90.0,
+                -150.0
             ],
             "cartesian": [
-                59.2,
-                0.0,
-                -29.1
+                -17.52,
+                -0.0,
+                1.54
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "00:13:00"
         },
         "9": {
             "angles": [
-                -1.93,
-                -58.5,
-                19.57
+                30.0,
+                -100.0,
+                -130.01
             ],
             "cartesian": [
-                59.2,
-                -2.0,
-                -29.1
+                -13.76,
+                -7.95,
+                10.8
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "01:18:03"
         },
         "pick": {
             "angles": [
-                -9.28,
-                -50.06,
-                24.88
+                49.99,
+                -110.0,
+                -110.0
             ],
             "cartesian": [
-                61.2,
-                -10.0,
-                -29.1
+                -7.41,
+                -8.83,
+                18.01
             ],
-            "recorded_at": "Calibrado Paralelogramo MK2"
+            "gripper_deg": 90.0,
+            "gripper_open": true,
+            "recorded_at": "02:01:37"
         }
     }
 }
