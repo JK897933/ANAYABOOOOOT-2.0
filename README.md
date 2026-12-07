@@ -155,9 +155,11 @@ Para asegurar que el efector final coincida con exactitud física sobre las 9 ca
 
 ---
 
-## 📄 Manual Técnico en PDF
-Consulta el documento completo listo para imprimir en el repositorio:
-* 📄 **[Manual_Robot_3GDL_Gato.pdf](Manual_Robot_3GDL_Gato.pdf)**
+## 📄 Documentación Técnica en PDF
+Consulta los documentos listos para imprimir en `docs/`:
+* 📄 **[Informe_Tecnico_APA_Robot_3GDL_Gato.pdf](docs/Informe_Tecnico_APA_Robot_3GDL_Gato.pdf)**
+* 📄 **[Manual_Robot_3GDL_Gato.pdf](docs/Manual_Robot_3GDL_Gato.pdf)**
+* 📄 **[Plantilla_Gato_Escala_1a1.pdf](docs/Plantilla_Gato_Escala_1a1.pdf)**
 
 ---
 
@@ -165,29 +167,30 @@ Consulta el documento completo listo para imprimir en el repositorio:
 
 ### 1. Clonar el Repositorio
 ```bash
-git clone https://github.com/JK897933/robot_3gdl.git
-cd robot_3gdl
+git clone https://github.com/JK897933/ANAYABOOOOOT-2.0.git
+cd ANAYABOOOOOT-2.0
 ```
 
 ### 2. Instalar Dependencias de Python
-Ejecuta `instalar_dependencias.bat` o:
-```bash
-pip install -r requirements.txt
-```
+Ejecuta `instalar_dependencias.bat` (crea `.venv` e instala `requirements.txt`).
 
 ### 3. Compilar y Flashear el Firmware al ESP32-S3
-Ejecuta `flashear_firmware_esp32.bat` (o `.\build.ps1 robot_3gdl flash` desde la raíz del proyecto).
+Ejecuta `flashear_firmware_esp32.bat` (o `idf.py build flash` desde la raíz del proyecto).
 
 ### 4. Herramientas Disponibles
 | Archivo | Descripción |
 |---|---|
-| `iniciar_interfaz.bat` (`gui_robot_gato.py`) | Interfaz gráfica principal: Homing con switches, IK en tiempo real, visión HSV y juego contra IA Minimax. |
-| `calibrar_casillas.bat` (`calibrador_casillas.py`) | Calibrador de las 9 casillas y dispensador hacia `casillas_calibradas.json`. |
-| `test_camara_gato.bat` (`test_camara_gato.py`) | Prueba independiente de cámara (detección HSV de fichas `'X'`/`'O'` e IA Minimax) sin conectar el ESP32. |
-| `Plantilla_Gato_Escala_1a1.pdf` | Plantilla imprimible escala 1:1 para alineación física del tablero. |
+| `iniciar_interfaz.bat` (`app/gui_robot_gato.py`) | Interfaz gráfica principal: Homing con switches, IK en tiempo real, visión HSV con filtro de mano y juego continuo contra IA Minimax. |
+| `calibrar_casillas.bat` (`app/calibrador_casillas.py`) | Calibrador Teach-In de las 9 casillas y dispensador hacia `config/casillas_calibradas.json` con tránsito seguro vía HOME. |
+| `run_servo.bat` (`app/gui_efector.py`) | Prueba directa del servo SG90 (rango seguro `0°–50°` en `GPIO 7`). |
+| `test_camara_gato.bat` (`tests/test_camara_gato.py`) | Prueba independiente de cámara (detección HSV e IA Minimax) sin conectar el ESP32. |
+| `docs/Plantilla_Gato_Escala_1a1.pdf` | Plantilla imprimible escala 1:1 para alineación física del tablero. |
 
 ---
 
-## 👨‍💻 Autor
-* **Estudiante:** Juan Jesus (`up230061@alumnos.upa.edu.mx`)
-* **Institución:** Universidad Politécnica de Aguascalientes (UPA)
+## 👥 Autores y Créditos
+* **Juan Jesús Hernández Salas** — [`@JK897933`](https://github.com/JK897933) (`up230061@alumnos.upa.edu.mx`)
+* **Jennyfer Pamela López Rubalcaba** — [`@pame18lopez`](https://github.com/pame18lopez) (`UP230627`)
+* **Repositorio original (primer GitHub):** [`pame18lopez/ANAYABOOOOOT`](https://github.com/pame18lopez/ANAYABOOOOOT)
+* **Equipo de proyecto (MTR09ABC):** Rogelio Mota Herrera (`UP220086`), Luis André Amezcua Farías (`UP230727`), Santiago Javier Gallegos Macías Valadez (`UP220412`)
+* **Institución:** Universidad Politécnica de Aguascalientes (UPA) — Ingeniería Mecatrónica
