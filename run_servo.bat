@@ -1,13 +1,13 @@
 @echo off
-rem -------------------------------------------------
-rem  run_servo.bat  –  Ejecutar servo_control.py
-rem  Uso:  run_servo.bat <joint> <angle>
-rem -------------------------------------------------
-if "%~2"=="" (
-    echo Uso: %~n0 ^<joint^> ^<angle^>
-    echo   joint : 1=Base, 2=Shoulder, 3=Elbow
-    echo   angle : grados dentro del rango permitido
-    exit /b 1
+chcp 65001 >nul
+set PYTHONUTF8=1
+title Control de Servo SG90 (GPIO 7) - Robot 3 GDL
+cd /d "%~dp0"
+set PY_CMD=python
+if exist "%~dp0.venv\Scripts\python.exe" set "PY_CMD=%~dp0.venv\Scripts\python.exe"
+if "%~1"=="" (
+    "%PY_CMD%" "%~dp0app\gui_efector.py"
+) else (
+    "%PY_CMD%" "%~dp0app\servo_control.py" --angle %1
+    pause
 )
-python "%~dp0servo_control.py" --joint %1 --angle %2
-pause

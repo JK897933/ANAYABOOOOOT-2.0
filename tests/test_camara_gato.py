@@ -15,9 +15,15 @@ import cv2
 import numpy as np
 from PIL import Image, ImageTk
 
-from board_detector import BoardDetector
-from piece_detector import PieceDetector
-from game_ai import EMPTY, GATO, RATON
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
+
+from libs.board_detector import BoardDetector
+from libs.piece_detector import PieceDetector
+from libs.camera_manager import open_camera
+from libs.game_ai import EMPTY, GATO, RATON
+from libs.paths import BOARD_CONFIG_FILE, PIECE_CONFIG_FILE
 
 
 def check_winner(board, player):
@@ -77,9 +83,8 @@ class CameraGatoTester(tk.Tk):
         self.last_detected_board = [0] * 9
         self.detection_stability_count = 0
 
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        self.board_detector = BoardDetector(warped_size=450, config_file=os.path.join(base_dir, "board_config.json"))
-        self.piece_detector = PieceDetector(config_file=os.path.join(base_dir, "piece_config.json"))
+        self.board_detector = BoardDetector(warped_size=450, config_file=BOARD_CONFIG_FILE)
+        self.piece_detector = PieceDetector(config_file=PIECE_CONFIG_FILE)
 
         self.var_auto_vision = tk.BooleanVar(value=True)
         self.var_flip = tk.BooleanVar(value=True)
@@ -197,20 +202,22 @@ class CameraGatoTester(tk.Tk):
     def toggle_camera(self):
         if not self.camera_running:
             idx = int(self.combo_cam.get().split()[-1])
-            self.cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW if sys.platform.startswith("win") else cv2.CAP_ANY)
-            if not self.cap or not self.cap.isOpened():
-                messagebox.showerror("Error", f"No se pudo abrir la Cámara {idx}.")
+            cap, backend_name = open_camera(idx)
+            if cap is None:
+                messagebox.showerror("Error", f"No se pudo abrir la Cámara {idx} (DirectShow/MSMF/Auto).")
                 return
+            self.cap = cap
             self.camera_running = True
             self.btn_camera.config(text="Detener Video", bg="#dc2626")
             self.camera_thread = threading.Thread(target=self._camera_loop, daemon=True)
             self.camera_thread.start()
-            self._log(f"Cámara {idx} iniciada.")
+            self._log(f"Cámara {idx} iniciada ({backend_name}).")
         else:
             self.camera_running = False
             if self.cap:
                 self.cap.release()
                 self.cap = None
+            self.current_frame = None
             self.btn_camera.config(text="Iniciar Video", bg="#059669")
             self.lbl_vision_info.config(text="Visión: Cámara detenida.")
             self._log("Cámara detenida.")
@@ -270,7 +277,10 @@ class CameraGatoTester(tk.Tk):
             if cw > 50 and ch > 50:
                 img = Image.fromarray(self.current_frame).resize((cw, ch), Image.Resampling.BILINEAR)
                 self.photo_img = ImageTk.PhotoImage(image=img)
-                self.canvas_cam.create_image(0, 0, image=self.photo_img, anchor=tk.NW)
+                if getattr(self, "_cam_canvas_img_id", None) is None:
+                    self._cam_canvas_img_id = self.canvas_cam.create_image(0, 0, image=self.photo_img, anchor=tk.NW)
+                else:
+                    self.canvas_cam.itemconfig(self._cam_canvas_img_id, image=self.photo_img)
         self.after(30, self._update_canvas)
 
     def on_human_move(self, idx, source="CLIC"):
@@ -330,9 +340,8 @@ class CameraGatoTester(tk.Tk):
         self.last_detected_board = [0] * 9
         self.detection_stability_count = 0
 
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        self.board_detector = BoardDetector(warped_size=450, config_file=os.path.join(base_dir, "board_config.json"))
-        self.piece_detector = PieceDetector(config_file=os.path.join(base_dir, "piece_config.json"))
+        self.board_detector = BoardDetector(warped_size=450, config_file=BOARD_CONFIG_FILE)
+        self.piece_detector = PieceDetector(config_file=PIECE_CONFIG_FILE)
         for idx, btn in enumerate(self.cell_buttons):
             btn.config(text=f"{idx+1}", fg="#64748b", bg="#1e293b")
         self.lbl_turn.config(text="● TU TURNO (X - Rojo)", fg="#22c55e")

@@ -21,8 +21,12 @@ if %ERRORLEVEL% NEQ 0 (
     )
 )
 
-%PY_CMD% -m pip install --upgrade pip
-%PY_CMD% -m pip install -r requirements.txt
+if not exist "%~dp0.venv\Scripts\python.exe" (
+    echo Creando entorno virtual local (.venv)...
+    %PY_CMD% -m venv "%~dp0.venv"
+)
+"%~dp0.venv\Scripts\python.exe" -m pip install --upgrade pip
+"%~dp0.venv\Scripts\python.exe" -m pip install -r requirements.txt
 echo.
 echo ==============================================================================
 echo   Instalacion completada. Ya puedes ejecutar 'iniciar_interfaz.bat' o

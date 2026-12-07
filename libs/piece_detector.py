@@ -6,15 +6,21 @@ filtrado morfológico y estabilización temporal (debounce) para evitar falsos p
 
 import json
 import os
+import sys
 from collections import deque
 from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
-from game_ai import EMPTY, GATO, RATON
+
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
+from libs.game_ai import EMPTY, GATO, RATON
+from libs.paths import PIECE_CONFIG_FILE
 
 
 class PieceDetector:
-    def __init__(self, config_file: str = "piece_config.json", history_len: int = 8, min_stable_frames: int = 6):
+    def __init__(self, config_file: str = PIECE_CONFIG_FILE, history_len: int = 8, min_stable_frames: int = 6):
         self.config_file = config_file
         self.history_len = history_len
         self.min_stable_frames = min_stable_frames

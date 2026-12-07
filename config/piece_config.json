@@ -1,0 +1,32 @@
+{
+    "R": {
+        "name": "Rat\u00c3\u00b3n (Azul / O)",
+        "lower": [
+            79,
+            59,
+            113
+        ],
+        "upper": [
+            111,
+            255,
+            255
+        ],
+        "lower2": null,
+        "upper2": null
+    },
+    "G": {
+        "name": "Gato (Rojo / X)",
+        "lower": [
+            0,
+            118,
+            78
+        ],
+        "upper": [
+            17,
+            255,
+            255
+        ],
+        "lower2": null,
+        "upper2": null
+    }
+}

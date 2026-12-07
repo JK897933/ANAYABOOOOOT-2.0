@@ -9,14 +9,18 @@ echo ===========================================================================
 cd /d "%~dp0"
 
 set PY_CMD=python
-where python >nul 2>&1
-if %ERRORLEVEL% NEQ 0 (
-    where py >nul 2>&1
-    if %ERRORLEVEL% EQU 0 set PY_CMD=py
+if exist "%~dp0.venv\Scripts\python.exe" (
+    set "PY_CMD=%~dp0.venv\Scripts\python.exe"
+) else (
+    where python >nul 2>&1
+    if %ERRORLEVEL% NEQ 0 (
+        where py >nul 2>&1
+        if %ERRORLEVEL% EQU 0 set PY_CMD=py
+    )
 )
 
 set DETECTED_PORT=
-for /f "delims=" %%p in ('%PY_CMD% -c "import serial.tools.list_ports as lp; ps=list(lp.comports()); esp=[p.device for p in ps if '303A' in (p.hwid or '').upper() or 'ESP32' in (p.description or '').upper()]; usb=[p.device for p in ps if 'USB' in (p.description or '').upper() and 'BLUETOOTH' not in (p.description or '').upper()]; print((esp+usb)[0] if (esp+usb) else '')" 2^>nul') do set DETECTED_PORT=%%p
+for /f "delims=" %%p in ('"%PY_CMD%" -c "import serial.tools.list_ports as lp; ps=list(lp.comports()); esp=[p.device for p in ps if '303A' in (p.hwid or '').upper() or 'ESP32' in (p.description or '').upper()]; usb=[p.device for p in ps if 'USB' in (p.description or '').upper() and 'BLUETOOTH' not in (p.description or '').upper()]; print((esp+usb)[0] if (esp+usb) else '')" 2^>nul') do set DETECTED_PORT=%%p
 
 if "%DETECTED_PORT%"=="" set DETECTED_PORT=COM12
 echo Puerto detectado automaticamente: %DETECTED_PORT%
@@ -35,7 +39,7 @@ if not exist "%BIN_DIR%\robot_3gdl_gato.bin" (
 
 echo.
 echo Flasheando binarios desde: %BIN_DIR% en %COM_PORT%...
-%PY_CMD% -m esptool --chip esp32s3 -p %COM_PORT% -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 2MB 0x0 "%BIN_DIR%\bootloader.bin" 0x8000 "%BIN_DIR%\partition-table.bin" 0x10000 "%BIN_DIR%\robot_3gdl_gato.bin"
+"%PY_CMD%" -m esptool --chip esp32s3 -p %COM_PORT% -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 2MB 0x0 "%BIN_DIR%\bootloader.bin" 0x8000 "%BIN_DIR%\partition-table.bin" 0x10000 "%BIN_DIR%\robot_3gdl_gato.bin"
 
 echo.
 echo ==============================================================================

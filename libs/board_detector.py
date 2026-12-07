@@ -6,9 +6,15 @@ transformación de perspectiva (homografía) y mapeo de celdas 3x3.
 
 import json
 import os
+import sys
 import cv2
 import numpy as np
 from typing import List, Tuple, Optional
+
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
+from libs.paths import BOARD_CONFIG_FILE
 
 
 def order_points(pts: np.ndarray) -> np.ndarray:
@@ -32,7 +38,7 @@ def order_points(pts: np.ndarray) -> np.ndarray:
 
 
 class BoardDetector:
-    def __init__(self, warped_size: int = 450, config_file: str = "board_config.json"):
+    def __init__(self, warped_size: int = 450, config_file: str = BOARD_CONFIG_FILE):
         self.warped_size = warped_size
         self.config_file = config_file
         self.corners: Optional[np.ndarray] = None  # 4 esquinas en imagen original
@@ -81,40 +87,44 @@ class BoardDetector:
     def auto_detect_board(self, frame: np.ndarray) -> bool:
         """
         Intenta detectar automáticamente el contorno cuadrangular del tablero en el frame.
+        Usa dos estrategias (umbral adaptativo y bordes Canny) para mayor robustez.
         Retorna True si encontró un cuadrilátero válido con aspecto cuadrado.
         """
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-        
-        # Detección de bordes adaptativa
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+        frame_area = frame.shape[0] * frame.shape[1]
+
+        # Estrategia 1: Umbral adaptativo + cierre morfológico
         thresh = cv2.adaptiveThreshold(
             blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 11, 2
         )
-        
-        # Operaciones morfológicas para cerrar líneas
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-        closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2)
+        closed_thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2)
 
-        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not contours:
-            return False
+        # Estrategia 2: Detección de bordes Canny + dilatación/cierre
+        edges = cv2.Canny(blurred, 50, 150)
+        closed_edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel, iterations=2)
 
-        # Ordenar contornos por área descendente
-        contours = sorted(contours, key=cv2.contourArea, reverse=True)
-        frame_area = frame.shape[0] * frame.shape[1]
-
-        for cnt in contours[:5]:
-            area = cv2.contourArea(cnt)
-            # El tablero debe ocupar entre el 10% y el 85% del área total
-            if area < frame_area * 0.08 or area > frame_area * 0.85:
+        for binary in (closed_thresh, closed_edges):
+            contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            if not contours:
                 continue
 
-            peri = cv2.arcLength(cnt, True)
-            approx = cv2.approxPolyDP(cnt, 0.03 * peri, True)
+            contours = sorted(contours, key=cv2.contourArea, reverse=True)
+            for cnt in contours[:10]:
+                area = cv2.contourArea(cnt)
+                if area < frame_area * 0.06 or area > frame_area * 0.90:
+                    continue
 
-            if len(approx) == 4 and cv2.isContourConvex(approx):
-                self.set_corners(approx.reshape(4, 2))
-                return True
+                peri = cv2.arcLength(cnt, True)
+                for eps in (0.02, 0.03, 0.04, 0.05):
+                    approx = cv2.approxPolyDP(cnt, eps * peri, True)
+                    if len(approx) == 4 and cv2.isContourConvex(approx):
+                        x, y, w, h = cv2.boundingRect(approx)
+                        aspect = w / float(h) if h > 0 else 0.0
+                        if 0.6 <= aspect <= 1.65:
+                            self.set_corners(approx.reshape(4, 2))
+                            return True
 
         return False
 
@@ -190,3 +200,70 @@ class BoardDetector:
             p_left = self.map_warped_point_to_frame(0, i * (self.warped_size // 3))
             p_right = self.map_warped_point_to_frame(self.warped_size, i * (self.warped_size // 3))
             cv2.line(frame, p_left, p_right, color, thickness=1, lineType=cv2.LINE_AA)
+
+
+if __name__ == "__main__":
+    from libs.camera_manager import open_usb_camera
+
+    detector = BoardDetector(warped_size=450, config_file=BOARD_CONFIG_FILE)
+    cap, cam_idx = open_usb_camera()
+    if cap is None:
+        print("[BoardDetector] No se pudo abrir ninguna cámara.")
+    else:
+        clicked_pts: List[List[int]] = []
+        win_name = "BoardDetector - Calibracion (a:Auto | clic x4:Manual | r:Centro | q:Salir)"
+
+        def _on_mouse(event, x, y, flags, param):
+            if event == cv2.EVENT_LBUTTONDOWN:
+                clicked_pts.append([x, y])
+                print(f"[BoardDetector] Esquina {len(clicked_pts)}/4: ({x}, {y})")
+                if len(clicked_pts) == 4:
+                    detector.set_corners(np.array(clicked_pts, dtype="float32"))
+                    detector.save_config()
+                    print("[BoardDetector] 4 esquinas guardadas en board_config.json")
+                    clicked_pts.clear()
+
+        cv2.namedWindow(win_name)
+        cv2.setMouseCallback(win_name, _on_mouse)
+
+        while True:
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                continue
+
+            h, w = frame.shape[:2]
+            if detector.corners is None:
+                detector.set_default_centered_roi(w, h, box_size=min(int(w * 0.6), h - 40))
+
+            display = frame.copy()
+            detector.draw_board_overlay(display, color=(0, 245, 212), thickness=2)
+            for idx_pt, pt in enumerate(clicked_pts):
+                cv2.circle(display, (pt[0], pt[1]), 6, (0, 255, 255), -1)
+                cv2.putText(display, f"E{idx_pt+1}", (pt[0] + 8, pt[1] - 6),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+
+            cv2.putText(display, f"Cam {cam_idx} | a:Auto | 4 clics:Manual | r:Centro | q:Salir",
+                        (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 2)
+            cv2.imshow(win_name, display)
+
+            warped = detector.get_warped_board(frame)
+            if warped is not None:
+                cv2.imshow("Tablero Rectificado 450x450", warped)
+
+            key = cv2.waitKey(1) & 0xFF
+            if key in (ord("q"), 27):
+                break
+            elif key == ord("a"):
+                if detector.auto_detect_board(frame):
+                    detector.save_config()
+                    print("[BoardDetector] Tablero detectado automáticamente y guardado.")
+                else:
+                    print("[BoardDetector] No se encontró contorno cuadrado; haz clic en las 4 esquinas.")
+            elif key == ord("r"):
+                clicked_pts.clear()
+                detector.set_default_centered_roi(w, h, box_size=min(int(w * 0.6), h - 40))
+                detector.save_config()
+                print("[BoardDetector] ROI restablecido al centro.")
+
+        cap.release()
+        cv2.destroyAllWindows()

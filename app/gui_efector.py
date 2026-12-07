@@ -3,19 +3,19 @@ Interfaz gráfica dedicada exclusivamente al control del efector final (Servo SG
 Muestra la posición actual y permite enviar actualizaciones de ángulo (0° a 180°) vía COM.
 """
 
+import os
+import sys
 import threading
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 import serial
-import serial.tools.list_ports
 
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
 
-def calculate_checksum(payload: str) -> int:
-    cs = 0
-    for ch in payload:
-        cs ^= ord(ch)
-    return cs
+from app.modules.serial_protocol import build_packet, detect_esp32_ports
 
 
 class EfectorGUI(tk.Tk):
@@ -70,7 +70,7 @@ class EfectorGUI(tk.Tk):
 
         self.angle_var = tk.DoubleVar(value=30.0)
         self.slider = tk.Scale(
-            ctrl_frame, from_=0, to=180, orient=tk.HORIZONTAL,
+            ctrl_frame, from_=0, to=50, orient=tk.HORIZONTAL,
             variable=self.angle_var, resolution=1.0, length=420,
             bg="#ffffff", highlightthickness=0, font=("Segoe UI", 9)
         )
@@ -100,15 +100,20 @@ class EfectorGUI(tk.Tk):
         quick_row.pack(fill=tk.X, pady=(4, 0))
         for label, ang, color in [
             ("Cerrar (0°)", 0.0, "#b91c1c"),
-            ("45°", 45.0, "#475569"),
+            ("20°", 20.0, "#475569"),
             ("Abrir (30°)", 30.0, "#15803d"),
-            ("135°", 135.0, "#475569"),
-            ("180°", 180.0, "#475569"),
+            ("40°", 40.0, "#0284c7"),
+            ("Máx (50°)", 50.0, "#b45309"),
         ]:
             tk.Button(
                 quick_row, text=label, command=lambda a=ang: self.send_angle(a),
                 bg=color, fg="#ffffff", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=5, cursor="hand2"
             ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
+
+        tk.Button(
+            ctrl_frame, text="▶ Barrido Test Servo (0° ↔ 30°)", command=self.run_sweep_test,
+            bg="#7c3aed", fg="#ffffff", font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=5, cursor="hand2"
+        ).pack(fill=tk.X, pady=(6, 0))
 
         # Log serial
         log_frame = tk.LabelFrame(self, text="Registro Serial", bg="#ffffff", fg="#0f172a", font=("Segoe UI", 9, "bold"), padx=8, pady=6)
@@ -126,12 +131,22 @@ class EfectorGUI(tk.Tk):
         self.after(0, _append)
 
     def refresh_ports(self):
-        ports = [p.device for p in serial.tools.list_ports.comports()]
-        if "COM6" not in ports and ports:
+        ports = detect_esp32_ports()
+        if ports:
             self.port_var.set(ports[0])
-        elif "COM6" in ports:
-            self.port_var.set("COM6")
         self.port_combo["values"] = ports
+
+    def run_sweep_test(self):
+        if not (self.running and self.ser and self.ser.is_open):
+            messagebox.showwarning("Sin conexión", "Conecta primero la ESP32.")
+            return
+        def _sweep():
+            for ang in (0.0, 30.0, 0.0, 30.0):
+                if not self.running:
+                    break
+                self.after(0, lambda a=ang: self.send_angle(a))
+                time.sleep(0.9)
+        threading.Thread(target=_sweep, daemon=True).start()
 
     def toggle_connection(self):
         if self.running:
@@ -199,17 +214,15 @@ class EfectorGUI(tk.Tk):
         self.send_angle(val)
 
     def send_angle(self, angle: float):
-        if not (0.0 <= angle <= 180.0):
-            messagebox.showwarning("Fuera de rango", "El ángulo debe estar entre 0° y 180°.")
+        if not (0.0 <= angle <= 50.0):
+            messagebox.showwarning("Fuera de rango seguro", "El ángulo seguro de la pinza debe estar entre 0° y 50° (protección mecánica).")
             return
         if not (self.running and self.ser and self.ser.is_open):
             messagebox.showwarning("Sin conexión", "Conecta primero la ESP32.")
             return
 
         self.pkt_seq = (self.pkt_seq + 1) % 10000
-        payload = f"PKT,{self.pkt_seq},0,GRIPPER_ANG,{angle:.2f},0.0,0.0"
-        cs = calculate_checksum(payload)
-        frame = f"${payload}*{cs:02X}\r\n"
+        frame = build_packet(self.pkt_seq, 0, "GRIPPER_ANG", angle, 0.0, 0.0)
 
         try:
             self.ser.write(frame.encode("utf-8"))

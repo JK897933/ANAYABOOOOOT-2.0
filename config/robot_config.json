@@ -137,9 +137,9 @@
                 "hover_z": -25.0
             },
             "dynamics": {
-                "speed_mode": "Normal / Fluido (2400 Hz)",
-                "max_speed_hz": 2400,
-                "accel_hz_s": 2500
+                "speed_mode": "Rápido (3000 Hz)",
+                "max_speed_hz": 3000,
+                "accel_hz_s": 3500
             },
             "zero_calibrated": true,
             "backlash_turns": {
@@ -195,9 +195,9 @@
                 "hover_z": -25.0
             },
             "dynamics": {
-                "speed_mode": "Normal / Fluido (2400 Hz)",
-                "max_speed_hz": 2400,
-                "accel_hz_s": 2500
+                "speed_mode": "Rápido (3000 Hz)",
+                "max_speed_hz": 3000,
+                "accel_hz_s": 3500
             },
             "zero_calibrated": true,
             "backlash_turns": {
@@ -245,9 +245,9 @@
                 "hover_z": -25.0
             },
             "dynamics": {
-                "speed_mode": "Normal / Fluido (2400 Hz)",
-                "max_speed_hz": 2400,
-                "accel_hz_s": 2500
+                "speed_mode": "Rápido (3000 Hz)",
+                "max_speed_hz": 3000,
+                "accel_hz_s": 3500
             },
             "zero_calibrated": true,
             "backlash_turns": {
@@ -295,9 +295,9 @@
                 "hover_z": -25.0
             },
             "dynamics": {
-                "speed_mode": "Normal / Fluido (2400 Hz)",
-                "max_speed_hz": 2400,
-                "accel_hz_s": 2500
+                "speed_mode": "Rápido (3000 Hz)",
+                "max_speed_hz": 3000,
+                "accel_hz_s": 3500
             },
             "zero_calibrated": true,
             "backlash_turns": {
