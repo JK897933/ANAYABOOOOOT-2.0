@@ -156,7 +156,7 @@ class Robot3GDLGatoVisionController(
 
         # Estado del Juego de Gato (0=Vacío, 1=Humano 'X', 2=Robot 'O')
         self.board = [0] * 9
-        self.game_active = True
+        self.game_active = False
         self.turn = "HUMANO"
         self.human_score = 0
         self.robot_score = 0

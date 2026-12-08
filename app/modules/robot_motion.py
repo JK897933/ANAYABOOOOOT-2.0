@@ -207,8 +207,8 @@ class RobotMotionMixin:
         # 5. Transmisión del paquete angular al ESP32
         self.send_angles_command(angles[0], angles[1], angles[2])
 
-    def cmd_goto_angles(self, q1, q2, q3):
-        """Mueve el robot directamente a consignas angulares (q1, q2, q3) en grados respetando cinemática."""
+    def cmd_goto_angles(self, q1, q2, q3, direct=False):
+        """Mueve el robot directamente a consignas angulares (q1, q2, q3) en grados."""
         if getattr(self, 'motors_free_state', False):
             self.motors_free_state = False
             self.update_zero_bar_ui()
@@ -223,14 +223,19 @@ class RobotMotionMixin:
                     text=f"Estado IK: CONSIGNAS ({q1:.1f}°, {q2:.1f}°, {q3:.1f}°) | Pos: ({xfk:.1f}, {yfk:.1f}, {zfk:.1f}) cm",
                     fg=COLOR_GREEN_SUCCESS
                 )
-                for i in range(3):
-                    self.sliders_ax[i].set(self.target_angles[i])
+                self._suppress_slider_tx = True
+                self._suppress_slider_until = time.time() + 0.30
+                try:
+                    if not direct:
+                        for i in range(3):
+                            if hasattr(self, 'sliders_ax') and i < len(self.sliders_ax):
+                                self.sliders_ax[i].set(self.target_angles[i])
+                finally:
+                    self._suppress_slider_tx = False
             except Exception:
                 pass
         self.dispatch_ui(_update_ui)
-        self.send_angles_command(q1, q2, q3)
-        self.dispatch_ui(_update_ui)
-        self.send_angles_command(q1, q2, q3)
+        self.send_angles_command(q1, q2, q3, direct=direct)
 
     def cmd_goto_cell(self, cell_idx):
         """
@@ -291,14 +296,27 @@ class RobotMotionMixin:
         def _move_cell_and_return_home():
             self.is_robot_busy = True
             try:
-                self.set_status_text(f"Moviendo a Casilla {cell_idx+1}...", fg=COLOR_CYAN_ACCENT)
-                self._dispatch_ui_sync(lambda: self.cmd_goto_angles(*target_angles))
+                open_deg = max(0.0, min(50.0, float(getattr(self, "gripper_open_deg", 40.0))))
+                # 1. Asegurar inicio en HOME (0°, 0°, 0°) con pinza abierta
+                if max(abs(float(self.current_angles[i])) for i in range(3)) > 2.0:
+                    self.set_status_text("Regresando a HOME antes de mover...", fg=COLOR_CYAN_ACCENT)
+                    self._dispatch_ui_sync(self.cmd_home)
+                    self.wait_motion_complete(timeout=4.0)
+                self._dispatch_ui_sync(lambda: self.send_gripper_angle(open_deg))
+                time.sleep(0.15)
+
+                # 2. Ir de HOME a la Casilla (ángulos exactos del Calibrador)
+                self.set_status_text(f"HOME → Casilla {cell_idx+1}...", fg=COLOR_CYAN_ACCENT)
+                self._dispatch_ui_sync(lambda: self.cmd_goto_angles(*target_angles, direct=True))
                 self.wait_motion_complete(timeout=4.0)
+                self._dispatch_ui_sync(lambda: self.send_gripper_angle(open_deg))
                 time.sleep(0.35)
-                self.set_status_text(f"Casilla {cell_idx+1} lista → Homing con Switches...", fg=COLOR_CYAN_ACCENT)
-                self.return_to_home_with_switches(timeout=20.0)
+
+                # 3. Regresar siempre a HOME (con Switches si está conectado)
+                self.set_status_text(f"Casilla {cell_idx+1} → HOME con Switches...", fg=COLOR_CYAN_ACCENT)
+                self.return_to_home_with_switches(timeout=45.0)
                 self._vision_cooldown_until = time.time() + 0.8
-                self.set_status_text("● En HOME con Switches (0.0°)", fg=COLOR_GREEN_SUCCESS)
+                self.set_status_text("● En HOME (Pinza abierta)", fg=COLOR_GREEN_SUCCESS)
             finally:
                 self.is_robot_busy = False
 
@@ -780,8 +798,8 @@ class RobotMotionMixin:
         self.HOME_Z = 10.0
         self.update_cartesian_entries(xfk, yfk, zfk)
         self.update_zero_bar_ui()
-        # Enviar comando de ángulos (0°, 0°, 0°) al robot
-        self.send_angles_command(0.0, 0.0, 0.0)
+        # Enviar comando de ángulos exactos (0°, 0°, 0°) al robot sin offset de backlash
+        self.send_angles_command(0.0, 0.0, 0.0, direct=True)
 
     def cmd_homing_switches(self):
         """Inicia la secuencia de Homing físico usando los 3 switches de límite en el ESP32."""
@@ -835,19 +853,20 @@ class RobotMotionMixin:
                 messagebox.showerror("Timeout en Homing", f"No se detectó el switch de límite en {axis_name}.")
         self._homing_done_event.set()
 
-    def return_to_home_with_switches(self, timeout=25.0):
+    def return_to_home_with_switches(self, timeout=45.0):
         """
-        Ejecuta Homing físico usando los 3 switches de límite (M3 -> M2 -> M1) si el ESP32
-        está conectado y espera a recibir $ACK,HOMING_OK. En modo simulación regresa a (0°, 0°, 0°).
+        Regresa rápido cerca de (0°, 0°, 0°) para despegar del tablero y luego
+        ejecuta Homing físico presionando los 3 switches (M3 -> M2 -> M1, 3 s c/u)
+        hasta recibir $ACK,HOMING_OK. En modo simulación regresa a (0°, 0°, 0°).
         """
+        if max(abs(float(self.current_angles[i])) for i in range(3)) > 2.0:
+            self._dispatch_ui_sync(self.cmd_home)
+            self.wait_motion_complete(timeout=5.0)
         if self.running and self.serial_port and self.serial_port.is_open:
             self._homing_done_event.clear()
             self._homing_last_ok = False
             self._dispatch_ui_sync(self.cmd_homing_switches)
             self._homing_done_event.wait(timeout=timeout)
-        else:
-            self._dispatch_ui_sync(self.cmd_home)
-            self.wait_motion_complete(timeout=5.0)
 
     def save_current_pose_to_cell(self):
         """Guarda la posición actual (cartesiana IK + ángulos articulares) en la casilla 1..9 seleccionada."""
@@ -897,7 +916,11 @@ class RobotMotionMixin:
         Aplica Cinemática Directa (FK), valida la protección anticolisión de la tuerca M2-M3
         y envía consignas al robot a 30 Hz para garantizar respuesta inmediata en tiempo real.
         """
-        if getattr(self, '_suppress_slider_tx', False):
+        if (
+            getattr(self, '_suppress_slider_tx', False)
+            or getattr(self, 'is_robot_busy', False)
+            or time.time() < getattr(self, '_suppress_slider_until', 0.0)
+        ):
             return
         try:
             deg = float(val)
@@ -931,6 +954,12 @@ class RobotMotionMixin:
     def _flush_slider_tx(self):
         """Envía el paquete pendiente acumulado del slider tras cumplirse el intervalo de 33 ms."""
         self._slider_tx_pending = False
+        if (
+            getattr(self, '_suppress_slider_tx', False)
+            or getattr(self, 'is_robot_busy', False)
+            or time.time() < getattr(self, '_suppress_slider_until', 0.0)
+        ):
+            return
         self._last_slider_tx_time = time.time()
         self.send_angles_command(self.target_angles[0], self.target_angles[1], self.target_angles[2])
 
@@ -996,22 +1025,26 @@ class RobotMotionMixin:
         accionando físicamente el servo SG90 y regresando automáticamente a HOME al final.
         """
         self.is_robot_busy = True
-        open_deg = getattr(self, "gripper_open_deg", 30.0)
-        close_deg = getattr(self, "gripper_close_deg", 0.0)
         try:
             self.recalculate_board_cells()
+            open_deg = max(0.0, min(50.0, float(getattr(self, "gripper_open_deg", 40.0))))
+            close_deg = max(0.0, min(50.0, float(getattr(self, "gripper_close_deg", 0.0))))
             use_pick_ang = hasattr(self, "pick_angles") and self.pick_angles is not None
             use_cell_ang = hasattr(self, "cell_angles") and move < len(self.cell_angles)
 
-            # 0. Asegurar pinza abierta antes de bajar al dispensador
+            # 0. Asegurar salida en HOME (0°, 0°, 0°) con pinza abierta antes de bajar al dispensador
+            if max(abs(float(self.current_angles[i])) for i in range(3)) > 2.0:
+                self.set_status_text("Perfil: Yendo a HOME inicial...", fg=COLOR_CYAN_ACCENT)
+                self._dispatch_ui_sync(self.cmd_home)
+                self.wait_motion_complete(timeout=4.0)
             self._dispatch_ui_sync(lambda: self.send_gripper_angle(open_deg))
             time.sleep(0.15)
 
-            # 1-2. Descenso directo desde HOME al Dispensador de Fichas (Pick)
+            # 1-2. Descenso directo desde HOME al Dispensador de Fichas (Pick) — ángulos exactos del Calibrador
             self.set_status_text("Perfil: Bajando al dispensador...", fg=COLOR_CYAN_ACCENT)
             if use_pick_ang:
                 pq1, pq2, pq3 = self.pick_angles
-                self._dispatch_ui_sync(lambda: self.cmd_goto_angles(pq1, pq2, pq3))
+                self._dispatch_ui_sync(lambda: self.cmd_goto_angles(pq1, pq2, pq3, direct=True))
                 self.wait_motion_complete(timeout=4.0)
             else:
                 px, py, pz = self.pick_coord
@@ -1028,11 +1061,11 @@ class RobotMotionMixin:
             self._dispatch_ui_sync(self.cmd_home)
             self.wait_motion_complete(timeout=4.0)
 
-            # 5-6. Descenso directo desde HOME a la casilla de destino
+            # 5-6. Descenso directo desde HOME a la casilla de destino — ángulos exactos del Calibrador
             self.set_status_text(f"Perfil: Colocando en Casilla {move+1}...", fg=COLOR_CYAN_ACCENT)
             if use_cell_ang:
                 cq1, cq2, cq3 = self.cell_angles[move]
-                self._dispatch_ui_sync(lambda: self.cmd_goto_angles(cq1, cq2, cq3))
+                self._dispatch_ui_sync(lambda: self.cmd_goto_angles(cq1, cq2, cq3, direct=True))
                 self.wait_motion_complete(timeout=4.0)
             else:
                 cx, cy, cz = self.cell_coords[move]
@@ -1048,8 +1081,8 @@ class RobotMotionMixin:
             time.sleep(0.30)
 
             # 8. Retorno automático garantizado a HOME usando los 3 switches de límite (M3 -> M2 -> M1)
-            self.set_status_text("Perfil: Homing con Switches (M3 → M2 → M1)...", fg=COLOR_CYAN_ACCENT)
-            self.return_to_home_with_switches(timeout=20.0)
+            self.set_status_text("Perfil: Homing con Switches (M3 → M2 → M1, 3s c/u)...", fg=COLOR_CYAN_ACCENT)
+            self.return_to_home_with_switches(timeout=45.0)
 
             # Reiniciar buffer de visión y aplicar enfriamiento breve
             if hasattr(self, "piece_detector"):

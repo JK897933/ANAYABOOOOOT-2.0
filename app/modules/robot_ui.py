@@ -165,8 +165,8 @@ class RobotUIMixin:
 
         tk.Label(p_left, text="Visión Artificial (WebCam)", bg=COLOR_BG_PANEL, fg=COLOR_CYAN_ACCENT, font=("Segoe UI", 10, "bold")).pack(anchor=tk.W)
 
-        self.canvas_cam = tk.Canvas(p_left, bg="#05070a", width=386, height=250, highlightthickness=1, highlightbackground=COLOR_BORDER_FOCUS)
-        self.canvas_cam.pack(pady=(6, 4))
+        self.canvas_cam = tk.Canvas(p_left, bg="#05070a", width=386, height=215, highlightthickness=1, highlightbackground=COLOR_BORDER_FOCUS)
+        self.canvas_cam.pack(pady=(4, 3))
         self.canvas_cam.bind("<Button-1>", self.on_cam_canvas_click)
 
         cam_tools = tk.Frame(p_left, bg=COLOR_BG_PANEL)
@@ -179,6 +179,12 @@ class RobotUIMixin:
                   padx=6, pady=2, bd=0, cursor="hand2", command=lambda: self.cam_start_color_calib(GATO)).pack(side=tk.LEFT, padx=3)
         tk.Button(cam_tools, text="Calibrar 'O'", bg="#1d4ed8", fg="#ffffff", font=("Segoe UI", 7, "bold"),
                   padx=6, pady=2, bd=0, cursor="hand2", command=lambda: self.cam_start_color_calib(RATON)).pack(side=tk.LEFT, padx=3)
+        self.var_cam_flip = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            cam_tools, text="Espejo", variable=self.var_cam_flip,
+            bg=COLOR_BG_PANEL, fg=COLOR_TEXT_PRIMARY, selectcolor="#ffffff",
+            font=("Segoe UI", 7, "bold"), cursor="hand2"
+        ).pack(side=tk.RIGHT, padx=2)
 
         self.lbl_vision_info = tk.Label(p_left, text="Visión: En espera...", bg=COLOR_BG_PANEL, fg=COLOR_TEXT_MUTED, font=("Segoe UI", 8))
         self.lbl_vision_info.pack(anchor=tk.W, pady=(0, 6))
@@ -224,7 +230,7 @@ class RobotUIMixin:
         ).pack(side=tk.LEFT)
 
         self.lbl_turn_banner = tk.Label(
-            setup_box, text="● TURNO: HUMANO (Rojo - X)", bg="#ffffff", fg="#dc2626",
+            setup_box, text="● EN ESPERA — Pulsa 'Iniciar / Reiniciar Partida'", bg="#ffffff", fg=COLOR_AMBER_WARNING,
             font=("Segoe UI", 8, "bold"), pady=2, highlightthickness=1, highlightbackground=COLOR_BORDER
         )
         self.lbl_turn_banner.pack(fill=tk.X, pady=(3, 0))
@@ -238,29 +244,36 @@ class RobotUIMixin:
         )
         self.lbl_scores.pack()
 
+        # Botones principales de partida (siempre visibles arriba del tablero 3x3)
+        game_btns = tk.Frame(p_left, bg=COLOR_BG_PANEL)
+        game_btns.pack(fill=tk.X, pady=(2, 3))
+
+        btn_reset = tk.Button(
+            game_btns, text="Iniciar / Reiniciar Partida", bg="#15803d", fg="#ffffff",
+            activebackground="#166534", font=("Segoe UI", 8, "bold"), pady=5,
+            relief=tk.FLAT, bd=0, cursor="hand2", command=self.reset_game
+        )
+        btn_reset.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
+
+        btn_sim_robot = tk.Button(
+            game_btns, text="Turno del Robot", bg="#1e40af", fg="#ffffff",
+            activebackground="#1d4ed8", font=("Segoe UI", 8, "bold"), pady=5,
+            bd=0, relief=tk.FLAT, cursor="hand2", command=self.trigger_robot_play
+        )
+        btn_sim_robot.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
+
         # Grilla 3x3 de botones del tablero
         grid_frame = tk.Frame(p_left, bg=COLOR_BORDER_FOCUS, padx=3, pady=3)
-        grid_frame.pack(pady=3)
+        grid_frame.pack(pady=2)
 
         self.cell_buttons = []
         for i in range(9):
             btn = tk.Button(
-                grid_frame, text=" ", bg="#ffffff", fg="#0f172a", activebackground="#e2e8f0", font=("Segoe UI", 16, "bold"), width=3, height=1, relief=tk.SOLID, bd=1, cursor="hand2",
+                grid_frame, text=" ", bg="#ffffff", fg="#0f172a", activebackground="#e2e8f0", font=("Segoe UI", 14, "bold"), width=3, height=1, relief=tk.SOLID, bd=1, cursor="hand2",
                 command=lambda idx=i: self.on_cell_clicked(idx)
             )
             btn.grid(row=i//3, column=i%3, padx=2, pady=2)
             self.cell_buttons.append(btn)
-
-        btn_reset = tk.Button(
-            p_left, text="Iniciar / Reiniciar Partida", bg="#15803d", fg="#ffffff", activebackground="#166534", font=("Segoe UI", 8, "bold"), pady=4, relief=tk.FLAT, bd=0, cursor="hand2", command=self.reset_game
-        )
-        btn_reset.pack(fill=tk.X, pady=(4, 2))
-
-        btn_sim_robot = tk.Button(
-            p_left, text="Turno del Robot", bg="#1e40af", fg="#ffffff", activebackground="#1d4ed8",
-            font=("Segoe UI", 8, "bold"), pady=4, bd=0, relief=tk.FLAT, cursor="hand2", command=self.trigger_robot_play
-        )
-        btn_sim_robot.pack(fill=tk.X, pady=(0, 2))
 
         btn_open_tpl_left = tk.Button(
             p_left, text="Verificar Plantilla 2D", bg="#475569", fg="#ffffff", activebackground="#334155",
@@ -455,8 +468,8 @@ class RobotUIMixin:
         )
         btn_calib_top.pack(side=tk.LEFT, padx=(4, 0))
 
-        # Selector de Modo de Acción para las 9 Casillas
-        self.cell_action_mode = tk.StringVar(value="place")
+        # Selector de Modo de Acción para las 9 Casillas (por defecto Pick & Place completo vía HOME)
+        self.cell_action_mode = tk.StringVar(value="pick_place")
         rb_place = tk.Radiobutton(r_cbox_top, text="Tablero (Z=3cm)", variable=self.cell_action_mode, value="place",
                                   bg=COLOR_BG_CARD, fg="#0f172a", selectcolor="#ffffff", activebackground=COLOR_BG_CARD,
                                   activeforeground=COLOR_GREEN_SUCCESS, font=("Segoe UI", 7, "bold"))

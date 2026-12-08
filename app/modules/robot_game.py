@@ -80,6 +80,12 @@ class RobotGameMixin:
                      f"Robot ({vis['robot_color']}/{vis['robot_sym']}): {self.robot_score}  |  Empates: {self.draws_score}"
             )
         if not self.game_active:
+            if all(v == 0 for v in self.board):
+                txt_wait = "● EN ESPERA — Pulsa 'Iniciar / Reiniciar Partida'"
+                if hasattr(self, "lbl_turn_banner"):
+                    self.lbl_turn_banner.config(text=txt_wait, fg=COLOR_AMBER_WARNING)
+                if hasattr(self, "lbl_status"):
+                    self.lbl_status.config(text=txt_wait, fg=COLOR_AMBER_WARNING)
             return
         if self.turn == "HUMANO":
             txt = f"● TURNO: HUMANO ({vis['human_color']} - {vis['human_sym']})"

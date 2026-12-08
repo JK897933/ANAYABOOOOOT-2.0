@@ -54,14 +54,26 @@ class RobotSerialMixin:
             cs ^= ord(ch)
         return cs
 
-    def send_angles_command(self, q1, q2, q3):
+    def send_angles_command(self, q1, q2, q3, direct=False):
         """
         Transmite una consigna articular al firmware del ESP32 con protocolo $PKT.
-        Aplica compensación de juego mecánico (backlash de reductores cicloidales 31:1):
-        Agrega vueltas extras de motor en sentido horario o antihorario según la dirección del movimiento.
+        Si direct=True (posiciones calibradas del Calibrador o HOME), envía los ángulos
+        exactos sin recortarlos a [-90, 90] ni alterar con backlash para coincidir 1:1 con el Calibrador.
         """
         if getattr(self, 'motors_free_state', False):
             # En modo MOTORES LIBRES, NUNCA transmitir consignas que reactiven torque o causen tics
+            return
+
+        if direct:
+            cmd_q1 = max(-360.0, min(360.0, float(q1)))
+            cmd_q2 = max(-360.0, min(360.0, float(q2)))
+            cmd_q3 = max(-360.0, min(360.0, float(q3)))
+            self.last_nominal_target = [cmd_q1, cmd_q2, cmd_q3]
+            self.last_backlash_offset = [0.0, 0.0, 0.0]
+            self.pkt_seq = (self.pkt_seq + 1) % 10000
+            payload = f"PKT,{self.pkt_seq},0,ANGLES,{cmd_q1:.2f},{cmd_q2:.2f},{cmd_q3:.2f}"
+            cs = self.calculate_checksum(payload)
+            self.send_serial_raw(f"${payload}*{cs:02X}\r\n")
             return
 
         nominal = [float(q1), float(q2), float(q3)]
@@ -71,8 +83,6 @@ class RobotSerialMixin:
             self.last_nominal_target = [0.0, 0.0, 0.0]
         if not hasattr(self, 'last_backlash_offset'):
             self.last_backlash_offset = [0.0, 0.0, 0.0]
-        self.encoder_info_deg = [0.0, 0.0, 0.0]
-        self.limit_switches = [0, 0, 0]
 
         is_active = getattr(self, 'backlash_active', False)
         if not is_active and hasattr(self, 'var_backlash_enable'):
@@ -106,8 +116,6 @@ class RobotSerialMixin:
         else:
             self.last_nominal_target = list(nominal)
             self.last_backlash_offset = [0.0, 0.0, 0.0]
-        self.encoder_info_deg = [0.0, 0.0, 0.0]
-        self.limit_switches = [0, 0, 0]
 
         # REGLA DE OPERACIÓN (LÍMITES CONFIGURADOS):
         l1_min, l1_max = self.kin.limits[0]
@@ -359,8 +367,8 @@ class RobotSerialMixin:
 
                             # Alarmas de Homing:
                             if parts[0] == "ALARM" and len(parts) >= 3:
-                                if parts[1] == "HOMING_TIMEOUT":
-                                    ax_name = parts[2]
+                                if parts[1] in ("HOMING_TIMEOUT", "HOMING_SW_STUCK"):
+                                    ax_name = f"{parts[2]} (SWITCH TRABADO EN 1)" if parts[1] == "HOMING_SW_STUCK" else parts[2]
                                     self.dispatch_ui(lambda ax=ax_name: self._on_homing_result(False, ax))
                                 continue
 

@@ -186,17 +186,10 @@ class CalibradorUIMixin:
         self.send_cmd("GRIPPER_ANG", action_deg)
         time.sleep(0.35)
 
-        # 4. Regresar siempre a HOME (0°, 0°, 0°) al terminar (con ficha agarrada si viene de pick)
-        self.target_angles = [0.0, 0.0, 0.0]
-        self.after(0, lambda: (
-            self.var_x.set("0.00"),
-            self.var_y.set("0.00"),
-            self.var_z.set("0.00")
-        ) if hasattr(self, "var_x") else None)
-        self.send_cmd("ANGLES", 0.0, 0.0, 0.0)
-        self._wait_angles_reached([0.0, 0.0, 0.0], timeout=5.0)
+        # 4. Regresar siempre a HOME presionando y confirmando los 3 switches (con ficha agarrada si viene de pick)
+        self.return_to_home_with_switches(keep_gripper=is_pick, timeout=45.0)
         self.after(0, lambda: self.lbl_mode_pill.config(
-            text=f"EN HOME (Pinza {'CERRADA' if is_pick else 'ABIERTA'} {action_deg:.0f}°)",
+            text=f"EN HOME CON SWITCHES (Pinza {'CERRADA' if is_pick else 'ABIERTA'} {action_deg:.0f}°)",
             bg=COLOR_GREEN_BG, fg=COLOR_GREEN
         ))
 

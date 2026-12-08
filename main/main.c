@@ -248,7 +248,7 @@ static const gpio_num_t g_home_sw_pins[NUM_MOTORS] = {
     SW_HOME_M1_IO, SW_HOME_M2_IO, SW_HOME_M3_IO};
 static volatile bool g_homing_active = false;
 static volatile bool g_homing_abort = false;
-static volatile uint8_t g_sw_low_cnt[NUM_MOTORS] = {0, 0, 0};
+static volatile uint16_t g_sw_low_cnt[NUM_MOTORS] = {0, 0, 0};
 static volatile bool g_sw_debounced[NUM_MOTORS] = {false, false, false};
 
 static inline float ol_steps_per_deg(int i) {
@@ -265,25 +265,28 @@ static inline float ol_pos_deg(int i) {
 static inline bool limit_switch_is_pressed(int motor_idx) {
   if (motor_idx < 0 || motor_idx >= NUM_MOTORS)
     return false;
-  return gpio_get_level(g_home_sw_pins[motor_idx]) ==
-         0; // Activo en bajo (Pull-Up a GND)
+  // Usa la lectura filtrada (3.0 ms continuos en LOW) para inmunidad total contra ruido EMI de TB6600
+  return g_sw_debounced[motor_idx];
 }
 
 static bool IRAM_ATTR ol_step_isr(gptimer_handle_t timer,
                                   const gptimer_alarm_event_data_t *edata,
                                   void *user_ctx) {
   for (int i = 0; i < NUM_MOTORS; i++) {
-    // Filtro antirrebote/anti-EMI rápido por eje (8 ticks * 25us = 200us continuos en LOW)
+    // Filtro antirrebote/anti-EMI simétrico por eje (integrador 0..120 ticks = 3.0 ms)
+    // Inmune a picos de 25 us tanto en estado libre como durante la retención de 3 s
     if (gpio_get_level(g_home_sw_pins[i]) == 0) {
-      if (g_sw_low_cnt[i] < 8) {
+      if (g_sw_low_cnt[i] < 120) {
         g_sw_low_cnt[i]++;
-      }
-      if (g_sw_low_cnt[i] >= 8) {
+      } else {
         g_sw_debounced[i] = true;
       }
     } else {
-      g_sw_low_cnt[i] = 0;
-      g_sw_debounced[i] = false;
+      if (g_sw_low_cnt[i] > 0) {
+        g_sw_low_cnt[i]--;
+      } else {
+        g_sw_debounced[i] = false;
+      }
     }
 
     ol_axis_t *a = &g_ol_axis[i];
@@ -1248,6 +1251,19 @@ static void steppers_control_task(void *pvParameters) {
 // 8b. SECUENCIA DE HOMING AUTOMÁTICO CON 3 SWITCHES DE LÍMITE (M3 -> M2 -> M1)
 //     Busca hacia ángulo negativo (CCW), retrocede ligeramente y fija 0.0°
 // ==============================================================================
+// Verifica que el switch de límite permanezca presionado de forma continua
+// durante hold_us (3.0 s) antes de confirmar que el eje realmente está en Home.
+static bool homing_confirm_switch_hold(int ax, int64_t hold_us) {
+  int64_t t0 = esp_timer_get_time();
+  while (!g_homing_abort && (esp_timer_get_time() - t0) < hold_us) {
+    if (!limit_switch_is_pressed(ax)) {
+      return false;
+    }
+    vTaskDelay(1);
+  }
+  return (!g_homing_abort && limit_switch_is_pressed(ax));
+}
+
 static void homing_sequence_task(void *pvParameters) {
   if (g_homing_active) {
     vTaskDelete(NULL);
@@ -1281,7 +1297,18 @@ static void homing_sequence_task(void *pvParameters) {
     ol_axis_t *a = &g_ol_axis[ax];
     float spd_per_deg = ol_steps_per_deg(ax);
 
-    if (!limit_switch_is_pressed(ax)) {
+    bool confirmed = false;
+    if (limit_switch_is_pressed(ax)) {
+      ESP_LOGI(TAG, "Switch M%d activo al inicio; verificando 3.0 s continuo...", ax + 1);
+      confirmed = homing_confirm_switch_hold(ax, 3000000LL);
+      if (confirmed) {
+        ESP_LOGI(TAG, "Switch Home M%d confirmado (3.0 s presionado).", ax + 1);
+      } else if (!g_homing_abort) {
+        ESP_LOGW(TAG, "Switch M%d no se mantuvo 3.0 s; iniciando búsqueda...", ax + 1);
+      }
+    }
+
+    if (!confirmed && !g_homing_abort) {
       uint32_t ramp_hz = 80;
       a->run_dir = 1;
       a->target = a->pos + 10000;
@@ -1298,8 +1325,20 @@ static void homing_sequence_task(void *pvParameters) {
           deb++;
           if (deb >= 2) {
             a->speed_hz = 0;
-            ESP_LOGI(TAG, "Switch Home M%d detectado.", ax + 1);
-            break;
+            ESP_LOGI(TAG, "Switch Home M%d detectado; comprobando 3.0 s presionado...", ax + 1);
+            if (homing_confirm_switch_hold(ax, 3000000LL)) {
+              ESP_LOGI(TAG, "Switch Home M%d confirmado (3.0 s presionado).", ax + 1);
+              confirmed = true;
+              break;
+            }
+            if (!g_homing_abort) {
+              ESP_LOGW(TAG, "Switch M%d se soltó antes de 3.0 s; reanudando búsqueda...", ax + 1);
+              deb = 0;
+              ramp_hz = 80;
+              a->run_dir = 1;
+              a->target = a->pos + 10000;
+              a->speed_hz = ramp_hz;
+            }
           }
         } else {
           deb = 0;
@@ -1317,23 +1356,7 @@ static void homing_sequence_task(void *pvParameters) {
       break;
     }
 
-    // Liberar el switch hacia adelante (run_dir = 0) + 1.5° extra
-    a->run_dir = 0;
-    a->target = a->pos - (int32_t)(5.0f * spd_per_deg);
-    a->speed_hz = 250;
-    int64_t rel_start_us = esp_timer_get_time();
-    while (!g_homing_abort && limit_switch_is_pressed(ax) &&
-           (esp_timer_get_time() - rel_start_us) < 3000000LL) {
-      vTaskDelay(1);
-    }
-    if (!g_homing_abort) {
-      a->target = a->pos - (int32_t)(1.5f * spd_per_deg);
-      int64_t ext_start_us = esp_timer_get_time();
-      while (!g_homing_abort && a->pos > a->target &&
-             (esp_timer_get_time() - ext_start_us) < 800000LL) {
-        vTaskDelay(1);
-      }
-    }
+    // Home universal: NO retroceder; quedarse detenido presionando el switch (SW=1)
     a->speed_hz = 0;
     vTaskDelay(pdMS_TO_TICKS(60));
 
@@ -1351,7 +1374,7 @@ static void homing_sequence_task(void *pvParameters) {
       as5600_reset_zero_calibration(ax);
       xSemaphoreGive(g_data_mutex);
     }
-    ESP_LOGI(TAG, "Homing M%d completado y fijado en 0.00°.", ax + 1);
+    ESP_LOGI(TAG, "Homing M%d completado sobre switch (SW=1) y fijado en 0.00°.", ax + 1);
   }
 
   // --------------------------------------------------------------------------
@@ -1364,7 +1387,16 @@ static void homing_sequence_task(void *pvParameters) {
     ol_axis_t *a = &g_ol_axis[0];
     float spd_per_deg = ol_steps_per_deg(0);
 
-    bool found = limit_switch_is_pressed(0);
+    bool found = false;
+    if (limit_switch_is_pressed(0)) {
+      ESP_LOGI(TAG, "Switch M1 activo al inicio; verificando 3.0 s continuo...");
+      found = homing_confirm_switch_hold(0, 3000000LL);
+      if (found) {
+        ESP_LOGI(TAG, "Switch Home M1 confirmado (3.0 s presionado).");
+      } else if (!g_homing_abort) {
+        ESP_LOGW(TAG, "Switch M1 no se mantuvo 3.0 s; iniciando barrido...");
+      }
+    }
     int hit_dir = 0;
     int32_t center_pos = a->pos;
 
@@ -1379,6 +1411,7 @@ static void homing_sequence_task(void *pvParameters) {
         uint32_t m1_hz = 100;
         a->speed_hz = m1_hz;
 
+        int deb_m1 = 0;
         int64_t seg_start_us = esp_timer_get_time();
         while (!g_homing_abort &&
                (esp_timer_get_time() - seg_start_us) < 60000000LL) {
@@ -1389,10 +1422,26 @@ static void homing_sequence_task(void *pvParameters) {
             a->speed_hz = m1_hz;
           }
           if (limit_switch_is_pressed(0)) {
-            a->speed_hz = 0;
-            found = true;
-            hit_dir = dir;
-            break;
+            deb_m1++;
+            if (deb_m1 >= 2) {
+              a->speed_hz = 0;
+              ESP_LOGI(TAG, "Switch Home M1 detectado; comprobando 3.0 s presionado...");
+              if (homing_confirm_switch_hold(0, 3000000LL)) {
+                found = true;
+                hit_dir = dir;
+                ESP_LOGI(TAG, "Switch Home M1 confirmado (3.0 s presionado).");
+                break;
+              }
+              if (!g_homing_abort) {
+                ESP_LOGW(TAG, "Switch M1 se soltó antes de 3.0 s; reanudando barrido...");
+                deb_m1 = 0;
+                m1_hz = 100;
+                a->run_dir = dir;
+                a->speed_hz = m1_hz;
+              }
+            }
+          } else {
+            deb_m1 = 0;
           }
           if (dir ? (a->pos >= a->target) : (a->pos <= a->target)) {
             break;
@@ -1412,25 +1461,8 @@ static void homing_sequence_task(void *pvParameters) {
       printf("$ALARM,HOMING_TIMEOUT,M1*00\r\n");
       all_ok = false;
     } else {
-      // Retroceder ligeramente en sentido contrario al que tocó el switch hasta
-      // liberar + 1.5°
-      int back_dir = (hit_dir == 0) ? 1 : 0;
-      a->run_dir = back_dir;
-      int32_t back_5 = (int32_t)lroundf(5.0f * spd_per_deg);
-      a->target = back_dir ? (a->pos + back_5) : (a->pos - back_5);
-      a->speed_hz = 250;
-      int64_t rel_start_us = esp_timer_get_time();
-      while ((esp_timer_get_time() - rel_start_us) < 3000000LL &&
-             limit_switch_is_pressed(0)) {
-        vTaskDelay(1);
-      }
-      int32_t extra_1_5 = (int32_t)lroundf(1.5f * spd_per_deg);
-      a->target = back_dir ? (a->pos + extra_1_5) : (a->pos - extra_1_5);
-      int64_t ext_start_us = esp_timer_get_time();
-      while ((esp_timer_get_time() - ext_start_us) < 800000LL &&
-             (back_dir ? (a->pos < a->target) : (a->pos > a->target))) {
-        vTaskDelay(1);
-      }
+      // Home universal: NO retroceder; quedarse detenido presionando el switch M1 (SW=1)
+      (void)hit_dir;
       a->speed_hz = 0;
       vTaskDelay(pdMS_TO_TICKS(60));
 
@@ -1443,7 +1475,7 @@ static void homing_sequence_task(void *pvParameters) {
         as5600_reset_zero_calibration(i);
         xSemaphoreGive(g_data_mutex);
       }
-      ESP_LOGI(TAG, "Homing M1 completado y fijado en 0.00°.");
+      ESP_LOGI(TAG, "Homing M1 completado sobre switch (SW=1) y fijado en 0.00°.");
     }
   }
 

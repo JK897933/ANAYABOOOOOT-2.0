@@ -95,7 +95,8 @@ class RobotVisionMixin:
                 time.sleep(0.03)
                 continue
 
-            frame = cv2.flip(frame, 1)
+            if getattr(self, "var_cam_flip", None) and self.var_cam_flip.get():
+                frame = cv2.flip(frame, 1)
             self.last_raw_bgr_frame = frame.copy()
             h, w, _ = frame.shape
 

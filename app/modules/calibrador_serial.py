@@ -262,8 +262,8 @@ class CalibradorSerialMixin:
                             self.after(0, lambda t=txt, c=fg: hasattr(self, "lbl_sw_status") and self.lbl_sw_status.config(text=t, fg=c))
                         elif parts[0] == "ACK" and len(parts) >= 3 and parts[2] == "HOMING_OK":
                             self.after(0, lambda: self._on_homing_result(True, ""))
-                        elif parts[0] == "ALARM" and len(parts) >= 3 and parts[1] == "HOMING_TIMEOUT":
-                            ax = parts[2]
+                        elif parts[0] == "ALARM" and len(parts) >= 3 and parts[1] in ("HOMING_TIMEOUT", "HOMING_SW_STUCK"):
+                            ax = f"{parts[2]} (SWITCH TRABADO EN 1)" if parts[1] == "HOMING_SW_STUCK" else parts[2]
                             self.after(0, lambda a=ax: self._on_homing_result(False, a))
             except serial.SerialException:
                 err_cnt += 1
@@ -275,39 +275,46 @@ class CalibradorSerialMixin:
                 time.sleep(0.01)
 
     def _on_homing_result(self, ok, axis_name=""):
+        keep_gripper = getattr(self, "_homing_keep_gripper", False)
+        self._homing_keep_gripper = False
         if ok:
             self.current_angles = [0.0, 0.0, 0.0]
             self.target_angles = [0.0, 0.0, 0.0]
             self.motors_free_state = False
-            # Abrir la pinza al ángulo abierto configurado al terminar Home con Switches
-            self.gripper_state = False
-            self.current_gripper_deg = self.gripper_open_deg
-            self.send_cmd("GRIPPER_ANG", self.gripper_open_deg)
-            if hasattr(self, "var_gripper_deg"):
-                self.var_gripper_deg.set(f"{self.gripper_open_deg:.1f}")
-            if hasattr(self, "btn_gripper"):
-                self.btn_gripper.config(
-                    text=f"Pinza SG90: ABIERTA ({self.gripper_open_deg:.0f}°)",
-                    bg="#475569"
-                )
+            if not keep_gripper:
+                # Abrir la pinza al ángulo abierto configurado al terminar Home con Switches
+                self.gripper_state = False
+                self.current_gripper_deg = self.gripper_open_deg
+                self.send_cmd("GRIPPER_ANG", self.gripper_open_deg)
+                if hasattr(self, "var_gripper_deg"):
+                    self.var_gripper_deg.set(f"{self.gripper_open_deg:.1f}")
+                if hasattr(self, "btn_gripper"):
+                    self.btn_gripper.config(
+                        text=f"Pinza SG90: ABIERTA ({self.gripper_open_deg:.0f}°)",
+                        bg="#475569"
+                    )
             if hasattr(self, "var_x"):
                 self.var_x.set("0.00")
                 self.var_y.set("0.00")
                 self.var_z.set("0.00")
+            pinza_txt = "PINZA CERRADA" if keep_gripper else "PINZA ABIERTA"
             self.lbl_mode_pill.config(
-                text="HOMING OK — CERO (0.0°, 0.0°, 0.0°) FIJADO | PINZA ABIERTA",
+                text=f"HOMING OK — CERO (0.0°, 0.0°, 0.0°) FIJADO | {pinza_txt}",
                 bg=COLOR_GREEN_BG, fg=COLOR_GREEN
             )
             if hasattr(self, "lbl_xyz_ik_info"):
                 self.lbl_xyz_ik_info.config(
-                    text="Switches en Cero -> M1=0.0°, M2=0.0°, M3=0.0° | Pinza abierta",
+                    text=f"Switches en Cero -> M1=0.0°, M2=0.0°, M3=0.0° | {pinza_txt}",
                     fg=COLOR_GREEN
                 )
         else:
             self.lbl_mode_pill.config(
-                text=f"ERROR HOMING: TIMEOUT EN {axis_name}",
+                text=f"ERROR HOMING: {axis_name}",
                 bg=COLOR_AMBER_BG, fg=COLOR_RED
             )
+        ev = getattr(self, "_homing_done_event", None)
+        if ev is not None:
+            ev.set()
 
     def reset_table_to_zero(self):
         """Reinicia las 9 casillas y el dispensador a 0.0°, 0.0°, 0.0° (origen de switches)."""
@@ -351,21 +358,44 @@ class CalibradorSerialMixin:
         self.send_cmd("HOME")
         self.lbl_mode_pill.config(text="MOTORES BLOQUEADOS (CON TORQUE)", bg=COLOR_BLUE_BG, fg=COLOR_BLUE)
 
-    def cmd_homing_switches(self):
-        """Ejecuta en la ESP32 la rutina de Homing físico (M3 -> M2 -> M1) y abre la pinza."""
+    def cmd_homing_switches(self, keep_gripper=False):
+        """Ejecuta en la ESP32 la rutina de Homing físico (M3 -> M2 -> M1)."""
         self.motors_free_state = False
-        self.gripper_state = False
-        self.current_gripper_deg = self.gripper_open_deg
-        self.send_cmd("GRIPPER_ANG", self.gripper_open_deg)
-        if hasattr(self, "var_gripper_deg"):
-            self.var_gripper_deg.set(f"{self.gripper_open_deg:.1f}")
-        if hasattr(self, "btn_gripper"):
-            self.btn_gripper.config(
-                text=f"Pinza SG90: ABIERTA ({self.gripper_open_deg:.0f}°)",
-                bg="#475569"
-            )
+        self._homing_keep_gripper = bool(keep_gripper)
+        if not keep_gripper:
+            self.gripper_state = False
+            self.current_gripper_deg = self.gripper_open_deg
+            self.send_cmd("GRIPPER_ANG", self.gripper_open_deg)
+            if hasattr(self, "var_gripper_deg"):
+                self.var_gripper_deg.set(f"{self.gripper_open_deg:.1f}")
+            if hasattr(self, "btn_gripper"):
+                self.btn_gripper.config(
+                    text=f"Pinza SG90: ABIERTA ({self.gripper_open_deg:.0f}°)",
+                    bg="#475569"
+                )
         self.send_cmd("HOMING")
-        self.lbl_mode_pill.config(text="HOMING CON SWITCHES EN CURSO...", bg=COLOR_AMBER_BG, fg=COLOR_AMBER)
+        self.lbl_mode_pill.config(text="HOMING CON SWITCHES EN CURSO (3s c/u)...", bg=COLOR_AMBER_BG, fg=COLOR_AMBER)
+
+    def return_to_home_with_switches(self, keep_gripper=False, timeout=45.0):
+        """
+        Regresa rápido cerca de (0°, 0°, 0°) para despegar del tablero y luego
+        ejecuta HOMING físico presionando y confirmando los 3 switches (3 s c/u).
+        """
+        self.target_angles = [0.0, 0.0, 0.0]
+        self.after(0, lambda: (
+            self.var_x.set("0.00"),
+            self.var_y.set("0.00"),
+            self.var_z.set("0.00")
+        ) if hasattr(self, "var_x") else None)
+        self.send_cmd("ANGLES", 0.0, 0.0, 0.0)
+        self._wait_angles_reached([0.0, 0.0, 0.0], timeout=5.0)
+
+        if self.serial_running and self.serial_port and self.serial_port.is_open:
+            if not hasattr(self, "_homing_done_event") or self._homing_done_event is None:
+                self._homing_done_event = threading.Event()
+            self._homing_done_event.clear()
+            self.after(0, lambda kg=keep_gripper: self.cmd_homing_switches(keep_gripper=kg))
+            self._homing_done_event.wait(timeout=timeout)
 
     def toggle_gripper(self):
         self.gripper_state = not self.gripper_state
